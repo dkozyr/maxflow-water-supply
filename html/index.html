@@ -1,0 +1,304 @@
+<html>
+    <head>
+        <title>
+            MaxFlow Water Supply
+        </title>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/vis-network/10.0.2/standalone/umd/vis-network.min.js" type="text/javascript"></script>
+        <link href="https://cdnjs.cloudflare.com/ajax/libs/vis-network/10.0.2/dist/dist/vis-network.min.css" type="text/css" />
+        <style>
+            textarea {
+                height: 460px;
+                resize: vertical;
+            }
+            .column_left {
+                float: left;
+                width: 20%;
+            }
+            .column_right {
+                float: right;
+                width: 80%;
+            }
+            .row:after {
+                content: "";
+                display: table;
+                clear: both;
+            }
+        </style>
+    </head>
+    
+    <body>
+        <h2>MaxFlow Water Supply</h2>
+        <div class="row">
+            <div class="column_left">
+                <textarea id="program" name="program" cols="20">
+source A 25
+source B 25
+node 1 5
+node 2 5
+node 3 5
+node 4 5
+node 5 5
+node 6 5
+node 7 5
+node 8 5
+node 9 5
+edge A 1 25
+edge B 7 25
+edge 1 2 15
+edge 2 3 15
+edge 7 8 15
+edge 8 9 15
+edge 1 4 10 u
+edge 2 5 10 u
+edge 3 6 10 u
+edge 7 4 10 u
+edge 8 5 10 u
+edge 9 6 10 u
+edge 4 5 10 u
+edge 5 6 10 u
+                </textarea>
+            </div>
+            <div class="column_right">
+                <div id="max_flow_network"></div>
+            </div>
+        </div>
+
+        <script type="text/javascript">
+            (function(){
+                const INF = 1e9;
+
+                const Dfs = (N, E, s, t, parent) => {
+                    for(var i = 0; i < N; ++i) {
+                        parent[i] = -1;
+                    }
+                    parent[s] = -2;
+
+                    var Q = [[s, INF]];
+                    while(Q.length > 0) {
+                        const q = Q.shift();
+                        const current = q[0];
+                        const flow = q[1];
+
+                        for(var next = 0; next < N; ++next) {
+                            const capacity = E[current][next];
+                            if((parent[next] == -1) && (capacity > 0)) {
+                                parent[next] = current;
+                                var new_flow = Math.min(flow, capacity);
+                                if(next == t) {
+                                    return new_flow;
+                                }
+                                Q.push([next, new_flow]);
+                            }
+                        }
+                    }
+                    return 0;
+                };
+
+                const MaxFlow = (N, E, s, t) => {
+                    var result = [];
+                    for(var i = 0; i < N; ++i) {
+                        var row = [];
+                        for(var j = 0; j < N; ++j) {
+                            row.push(0);
+                        }
+                        result.push(row);
+                    }
+                    var parent = [];
+                    for(var i = 0; i < N; ++i) {
+                        parent.push(0);
+                    }
+                    var flow = 0;
+                    while(true) {
+                        const new_flow = Dfs(N, E, s, t, parent);
+                        if(new_flow <= 0) {
+                            break;
+                        }
+                        flow += new_flow;
+                        var current = t;
+                        while(current != s) {
+                            const prev = parent[current];
+                            E[prev][current] -= new_flow;
+                            result[prev][current] += new_flow;
+                            current = prev;
+                        }
+                    }
+                    return {'max_flow':flow, 'result':result};
+                };
+
+                const ToString = (value) => {
+                    const num = value.toFixed(1);
+                    if(num.charAt(num.length - 1) == '0') {
+                        return num.slice(0, -2);
+                    }
+                    return num;
+                }
+
+                const Update = (text) => {
+                    localStorage.setItem('savedTextAreaContent', text);
+
+                    const lines = text.split(/\r?\n/);
+                    var nodes = {};
+                    var edges = {};
+                    lines.forEach(function(line, index) {
+                        const tokens = line.trim().split(' ');
+                        if(tokens.length >= 3) {
+                            if(tokens[0].toLowerCase() == 'source') {
+                                const id = Object.keys(nodes).length;
+                                const name = tokens[1];
+                                const value = parseFloat(tokens[2]);
+                                nodes[name] = {'id':id, 'label':name, 'value':value, 'flow':0, 'source':true, 'hidden':false};
+                            } else if(tokens[0].toLowerCase() == 'edge') {
+                                const from = tokens[1];
+                                const to = tokens[2];
+                                if(tokens.length > 3) {
+                                    const value = parseFloat(tokens[3]);
+                                    var direct = true;
+                                    if(tokens.length > 4 && tokens[4].charAt(0) == 'u') {
+                                        direct = false;
+                                    }
+                                    const name = from.toString() + '_' + to.toString();
+                                    edges[name] = {'from':from, 'to':to, 'value':value, 'flow':0, 'direct':direct};
+                                }
+                            } else if(tokens[0].toLowerCase() == 'node') {
+                                const id = Object.keys(nodes).length;
+                                const name = tokens[1];
+                                const value = parseFloat(tokens[2]);
+                                nodes[name] = {'id':id, 'label':name, 'value':value, 'flow':0, 'source':false, 'hidden':false};
+                            }
+                        }
+                    });
+
+                    var N = Object.keys(nodes).length;
+                    const source_id = N;
+                    const sink_id = N + 1;
+                    N += 2;
+                    var E = [];
+                    for(var i = 0; i < N; ++i) {
+                        var row = [];
+                        for(var j = 0; j < N; ++j) {
+                            row.push(0);
+                        }
+                        E.push(row);
+                    }
+
+                    Object.keys(nodes).forEach(function(name, index) {
+                        const node = nodes[name];
+                        if(node.hidden == false) {
+                            if(node.source) {
+                                E[source_id][node.id] = node.value;
+                            } else if(node.value > 0) {
+                                E[node.id][sink_id] = node.value;
+                            }
+                        }
+                    });
+                    Object.keys(edges).forEach(function(name, index) {
+                        var edge = edges[name];
+                        const from_id = nodes[edge.from].id;
+                        const to_id = nodes[edge.to].id;
+                        if(edge.value > 0) {
+                            E[from_id][to_id] = edge.value;
+                            if(edge.direct == false) {
+                                E[to_id][from_id] = edge.value;
+                            }
+                        }
+                    });
+
+                    const solution = MaxFlow(N, E, source_id, sink_id);
+
+                    Object.keys(nodes).forEach(function(name, index) {
+                        const node = nodes[name];
+                        if(!node.hidden && !node.source && (node.value > 0)) {
+                            node.flow = solution.result[node.id][sink_id];
+                        }
+                    });
+                    Object.keys(edges).forEach(function(name, index) {
+                        var edge = edges[name];
+                        const from_id = nodes[edge.from].id;
+                        const to_id = nodes[edge.to].id;
+                        if(edge.value > 0) {
+                            if(solution.result[from_id][to_id] > 0) {
+                                edge.flow = solution.result[from_id][to_id];
+                            }
+                            if(solution.result[to_id][from_id] > 0) {
+                                edge.flow = -solution.result[to_id][from_id];
+                            }
+                        }
+                    });
+
+                    var nodes_arr = [];
+                    var source_count = 0;
+                    var node_count = 0;
+                    Object.keys(nodes).forEach(function(name, index) {
+                        var node = nodes[name];
+                        node['fixed'] = true;
+                        if(node.source) {
+                            node['x'] = 0;
+                            node['y'] = 300 * source_count;
+                            node['color'] = '#66FF66';
+                            source_count += 1;
+                        } else {
+                            node['x'] = 200 * (1 + node_count % 3);
+                            node['y'] = 150 * parseInt(node_count / 3);
+                            node['label'] += "\n" + ToString(node.flow) + " / " + ToString(node.value);
+                            node['font'] = { size: 12 };
+                            node['color'] = '#9999FF';
+                            if(node.hidden == false) {
+                                node_count += 1;
+                            }
+                        }
+                        if(node.hidden == false) {
+                            nodes_arr.push(node);
+                        }
+                    });
+                    var net_nodes = new vis.DataSet(nodes_arr);
+
+                    var edges_arr = [];
+                    Object.keys(edges).forEach(function(name, index) {
+                        var edge = {from: nodes[edges[name].from].id, to: nodes[edges[name].to].id};
+                        edge['label'] = ToString(Math.abs(edges[name].flow)) + " / " + ToString(edges[name].value);
+                        edge['color'] = "orange";
+                        edge['width'] = 1;
+                        edge['font'] = { size: 10, vadjust: -7 }; // align: "middle"
+                        if(edges[name].direct) {
+                            if(edges[name].flow > 0) {
+                                edge['arrows'] = 'to';
+                            } else {
+                                edge['dashes'] = true;
+                            }
+                        } else {
+                            if(edges[name].flow > 0) {
+                                edge['arrows'] = 'to';
+                            } else if(edges[name].flow < 0) {
+                                edge['arrows'] = 'from';
+                            } else {
+                                edge['dashes'] = true;
+                            }
+                        }
+                        edges_arr.push(edge);
+                    });
+                    var net_edges = new vis.DataSet(edges_arr);
+
+                    // create a network
+                    var container = document.getElementById("max_flow_network");
+                    var data = {
+                        nodes: net_nodes,
+                        edges: net_edges,
+                    };
+                    var options = {};
+                    var network = new vis.Network(container, data, options);
+                };
+
+                const textareaElement = document.getElementById('program');
+                const savedContent = localStorage.getItem('savedTextAreaContent');
+                if(savedContent) {
+                    textareaElement.value = savedContent;
+                }
+
+                Update(textareaElement.value);
+                textareaElement.addEventListener('input', (event) => {
+                    Update(event.target.value);
+                });
+            })();
+        </script>
+    </body>
+</html>
